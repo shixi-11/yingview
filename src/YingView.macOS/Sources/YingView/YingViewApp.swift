@@ -154,7 +154,8 @@ struct ViewerWindow: View {
     }
     private func canvas(image: DecodedImage?, url: URL?, message: String?, loading: Bool) -> some View {
         ZStack {
-            ImageCanvas(image: image, revision: model.revision, rotation: model.rotation, commandID: model.commandID, command: model.command, navigate: model.move, delete: model.trashFromKeyboard, drop: model.openURLs)
+            ImageCanvas(image: image, revision: model.revision, rotation: model.rotation, commandID: model.commandID, command: model.command, navigate: model.move, delete: model.trashFromKeyboard, drop: model.openURLs,
+                        contextMenu: { loading ? nil : ImageActions.menu(image: image?.frames.first, url: url, trash: url == model.current ? model.trashFromKeyboard : nil) })
             if loading { ProgressView().allowsHitTesting(false) }
             if let message {
                 VStack(spacing: 14) {
@@ -183,6 +184,11 @@ struct ViewerWindow: View {
                                 .background(i == model.index ? model.accentColor.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 5))
                                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(i == model.index ? model.accentColor : .clear, lineWidth: 2))
                         }.buttonStyle(.plain).help(url.lastPathComponent).accessibilityLabel(url.lastPathComponent).id(i)
+                            .contextMenu {
+                                Button(Copy.t("复制图片", "Copy image")) { Task { await ImageActions.copy([url]) } }
+                                Button(Copy.t("复制路径", "Copy file path")) { ImageActions.copyPaths([url]) }
+                                Button(Copy.t("在访达中显示", "Show in Finder")) { ImageActions.reveal([url]) }
+                            }
                     }
                 }.padding(.horizontal, 12).padding(.vertical, 4)
             }.frame(height: 62).background(.bar)

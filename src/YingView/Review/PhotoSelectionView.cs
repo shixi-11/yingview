@@ -143,6 +143,10 @@ public sealed class PhotoSelectionView : UserControl, IDisposable
         var menuPreview = MenuAction(T("查看原图", "View original"), PreviewSelected);
         var menuCompare = MenuAction(T("对比两张", "Compare two"), CompareSelected);
         context.Items.Add(new Separator());
+        var menuCopy = MenuAction(T("复制图片", "Copy image"), CopySelected);
+        var menuPath = MenuAction(T("复制路径", "Copy file path"), () => ImageContextMenu.CopyPath(string.Join(Environment.NewLine, _selection.Ordered(_files)), T, SetStatus));
+        var menuFolder = MenuAction(T("在文件夹中显示", "Show in folder"), () => ImageContextMenu.ShowInFolder(_selection.Selected.First(), SetStatus));
+        context.Items.Add(new Separator());
         var menuRemove = MenuAction(T("移出本次选片", "Remove from this selection"), RemoveSelectedFromScope);
         var menuMove = MenuAction(T("移动到文件夹…", "Move to folder…"), ChooseMoveFolder);
         context.Items.Add(new Separator());
@@ -150,7 +154,8 @@ public sealed class PhotoSelectionView : UserControl, IDisposable
         context.Opened += (_, _) =>
         {
             menuPreview.IsEnabled = _preview.IsEnabled; menuCompare.IsEnabled = _compare.IsEnabled;
-            menuTrash.IsEnabled = menuRemove.IsEnabled = menuMove.IsEnabled = !_busy && _selection.Selected.Count > 0;
+            menuTrash.IsEnabled = menuRemove.IsEnabled = menuMove.IsEnabled = menuCopy.IsEnabled = menuPath.IsEnabled = !_busy && _selection.Selected.Count > 0;
+            menuFolder.IsEnabled = !_busy && _selection.Selected.Count == 1;
         };
         _grid.ContextMenu = context;
         _grid.SelectionChanged += (_, _) => { if (!_updating) { var visibleSelection = _grid.SelectedItems.Cast<Row>().Select(r => r.Path).ToArray(); var chosen = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? _selection.Selected.Except(_rows.Select(r => r.Path), StringComparer.OrdinalIgnoreCase).Concat(visibleSelection).ToArray() : visibleSelection; _selection.Replace(chosen); if (visibleSelection.Length == 1) _activePath = visibleSelection[0]; UpdateActions(); } };
@@ -189,6 +194,14 @@ public sealed class PhotoSelectionView : UserControl, IDisposable
 
         ReloadList();
         if (_files.Contains(current, StringComparer.OrdinalIgnoreCase)) { _selection.Select(current, _files); _page = _files.FindIndex(x => string.Equals(x, current, StringComparison.OrdinalIgnoreCase)) / PageSize; RenderPage(); }
+    }
+    private void SetStatus(string text) => _status.Text = text;
+    private async void CopySelected()
+    {
+        // One photo is copied as an image; several are copied as files because the clipboard holds a single picture.
+        var paths = _selection.Ordered(_files);
+        if (paths.Length == 1) await ImageContextMenu.CopyImageAsync(new(paths[0]), T, SetStatus);
+        else if (paths.Length > 1) ImageContextMenu.CopyFiles(paths, T, SetStatus);
     }
     private Button Action(string text, Action run)
     {

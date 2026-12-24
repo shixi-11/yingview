@@ -70,6 +70,7 @@ public partial class MainWindow : Window
         ApplyCanvasBackground();
         Surface.ViewChanged += UpdateStatus;
         Surface.FullscreenRequested += ToggleFullscreen;
+        AttachImageMenu();
         _toastTimer.Tick += (_, _) => { Toast.Visibility = Visibility.Collapsed; _toastTimer.Stop(); };
         _slideshow.Tick += async (_, _) => { if (!_loading && _files.Length > 1) await Navigate(1); };
         PreviewKeyDown += KeyPressed;
@@ -598,6 +599,7 @@ public partial class MainWindow : Window
             var button = new Button { Content = border, Padding = new Thickness(2), ToolTip = Path.GetFileName(path) };
             System.Windows.Automation.AutomationProperties.SetName(button, Path.GetFileName(path));
             button.Click += async (_, _) => { _index = n; await LoadCurrent(); };
+            ImageContextMenu.Attach(button, T, () => new(path), ShowToast);
             Thumbnails.Children.Add(button);
             tasks.Add(LoadThumbnail(image, path, generation));
         }
@@ -804,22 +806,10 @@ public partial class MainWindow : Window
     private void ZoomOutClick(object sender, RoutedEventArgs e) => Surface.Zoom(1 / 1.2);
     private void RotateClick(object sender, RoutedEventArgs e) => Surface.Rotate();
     private void FullscreenClick(object sender, RoutedEventArgs e) => ToggleFullscreen();
-    private void CopyPath()
+    private void CopyPath() { if (_current is { } path) ImageContextMenu.CopyPath(path, T, ShowToast); }
+    private async void CopyImage()
     {
-        if (_current is null) return;
-        try { Clipboard.SetText(_current); ShowToast(T("路径已复制", "File path copied")); } catch (Exception ex) { ShowToast(ex.Message); }
-    }
-    private void CopyImage()
-    {
-        if (Surface.Document is not { } doc) return;
-        try
-        {
-            var data = new DataObject(); data.SetImage(doc.Frames[0]);
-            var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(doc.Frames[0]));
-            using var png = new MemoryStream(); encoder.Save(png); data.SetData("PNG", new MemoryStream(png.ToArray())); Clipboard.SetDataObject(data, true);
-            ShowToast(T("原图已复制，PNG数据保留透明度", "Original image copied, including PNG transparency data"));
-        }
-        catch (Exception ex) { ShowToast(T("剪贴板暂时不可用：", "Clipboard is unavailable: ") + ex.Message); }
+        if (Surface.Document is { } doc) await ImageContextMenu.CopyImageAsync(new(_current, doc), T, ShowToast);
     }
     private async Task PasteImage()
     {
@@ -835,11 +825,15 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { ShowToast(ex.Message); }
     }
-    private void ShowInFolder()
+    private void ShowInFolder() { if (_current is { } path) ImageContextMenu.ShowInFolder(path, ShowToast); }
+    private void AttachImageMenu()
     {
-        if (_current is null) return;
-        try { Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { "/select,", _current }, UseShellExecute = false }); }
-        catch (Exception ex) { ShowToast(ex.Message); }
+        ImageContextMenu.Attach(ImageStage, T, () => _loading || Surface.Document is null && _current is null ? null
+            : new(_current, Surface.Document, _current is null || _deleting || _currentFileMissing ? null : DeleteCurrent), ShowToast, shortcuts: true);
+        // Keep the slideshow on the image the menu was opened for.
+        var resume = false;
+        ImageStage.ContextMenu.Opened += (_, _) => { resume = _slideshow.IsEnabled; _slideshow.Stop(); };
+        ImageStage.ContextMenu.Closed += (_, _) => { if (resume && !_deleting && _files.Length > 1) _slideshow.Start(); resume = false; };
     }
     private void ShowHelp() => MessageBox.Show(this,
         T("Ctrl+O  打开图片\nCtrl+Shift+O  打开文件夹\n← / →  上一张 / 下一张\n滚轮  围绕鼠标缩放\n拖动  移动画面\nF / 0  完整显示并自动放大\n1  原始像素\n+ / −  放大 / 缩小\nR  旋转    H  镜像\nB  切换黑白背景\nDelete / Del  移入回收站\nV  对照审阅\nT  缩略图    I  图片信息\nP  幻灯片    空格  暂停动图\nF11 / 双击  全屏\nTab  隐藏工具栏\nEsc  退出全屏 / 关闭信息\nCtrl+C  复制原图\nCtrl+Shift+C  复制路径\nCtrl+V  粘贴图片\nCtrl+E  在文件夹中显示\nF5  重新载入", "Ctrl+O  Open images\nCtrl+Shift+O  Open folder\n← / →  Previous / next image\nMouse wheel  Zoom around pointer\nDrag  Pan\nF / 0  Enlarge to fit\n1  Actual pixels\n+ / −  Zoom in / out\nR  Rotate    H  Mirror\nB  Switch black/white background\nDelete / Del  Move to Recycle Bin\nV  Compare & review\nT  Thumbnails    I  Image info\nP  Slideshow    Space  Pause animation\nF11 / Double-click  Fullscreen\nTab  Hide toolbars\nEsc  Leave fullscreen / close info\nCtrl+C  Copy original image\nCtrl+Shift+C  Copy file path\nCtrl+V  Paste image\nCtrl+E  Show in folder\nF5  Reload"), T("快捷键", "Keyboard shortcuts"));

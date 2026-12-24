@@ -24,6 +24,7 @@ public sealed class ReviewView : UserControl, IDisposable
     private readonly ComboBox[] _pickers = new ComboBox[2];
     private readonly ImageSurface[] _surfaces = new ImageSurface[2];
     private readonly TextBlock[] _dimensions = new TextBlock[2];
+    private readonly string[] _details = ["", ""];
     private readonly TextBlock[] _decisions = new TextBlock[2];
     private readonly Button[][] _decisionButtons = [new Button[2], new Button[2]];
     private readonly int[] _loadGeneration = new int[2];
@@ -180,6 +181,7 @@ public sealed class ReviewView : UserControl, IDisposable
         var surface = new ImageSurface { CanvasBrush = _canvasBrushes[_backgroundIndex], AlphaBackground = "dark" };
         surface.ViewChanged += () => { if (_syncing && !_syncingNow) Synchronize(side); };
         _surfaces[side] = surface;
+        ImageContextMenu.Attach(surface, T, () => _sideReady[side] ? new(_files[picker.SelectedIndex], surface.Document) : null, text => ShowNotice(side, text));
         var border = new Border { Background = BrushFrom("#0C0E10"), BorderBrush = BrushFrom("#333A41"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), ClipToBounds = true, Child = surface };
         Grid.SetRow(border, 1); pane.Children.Add(border);
 
@@ -284,6 +286,7 @@ public sealed class ReviewView : UserControl, IDisposable
                 var initialMark = Pending;
                 try { if (_selectionStore?.Read(_selectionList).Contains(path) == true) initialMark = Keep; }
                 catch { _dimensions[side].Text += T(" · 收藏清单暂不可用", " · Favorites unavailable"); }
+                _details[side] = _dimensions[side].Text;
                 _marks.TryAdd(path, initialMark);
                 _sideReady[side] = true;
                 _sideLoading[side] = false;
@@ -305,6 +308,13 @@ public sealed class ReviewView : UserControl, IDisposable
             _decisions[side].Text = T("不可用", "Unavailable");
             RefreshExportButton();
         }
+    }
+
+    private async void ShowNotice(int side, string text)
+    {
+        _dimensions[side].Text = text;
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        if (_dimensions[side].Text == text) _dimensions[side].Text = _details[side];
     }
 
     private void ClearSide(int side)

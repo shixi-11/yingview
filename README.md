@@ -4,7 +4,7 @@ See the whole picture, then look closer. YingView is a free, open-source image v
 
 [简体中文](README.zh-CN.md) · [Download](https://github.com/shixi-11/yingview/releases/latest) · [Report an issue](https://github.com/shixi-11/yingview/issues) · [Support development](https://shixilin.com/en/support)
 
-**Windows source: 0.3.25 Preview · Windows 10/11 x64 · AGPL-3.0-only**
+**Windows source: 0.3.26 Preview · Windows 10/11 x64 · AGPL-3.0-only**
 
 ## Windows features
 
@@ -15,7 +15,7 @@ See the whole picture, then look closer. YingView is a free, open-source image v
 | Inspect details | Zoom around the pointer, pan, rotate or mirror the view, show image information, and switch to fullscreen. |
 | Check transparency | Switch the entire canvas between black, white, gray and checkerboard, or open the compact color palette beside the picture. Drag or enter a HEX color to preview it live; confirm to save, cancel to restore. |
 | Compare alternatives | View two images side by side with synchronized zoom and panning, mark images Keep or Pending, and export session marks to a local CSV. |
-| Keep everyday actions close | Copy an image or its path, paste an image, reopen recent files, and reveal a file in its folder. Delete/Del moves supported local files to the Windows Recycle Bin. |
+| Keep everyday actions close | Right-click an image to copy it, copy its path or show it in its folder; paste an image, and reopen recent files. Delete/Del moves supported local files to the Windows Recycle Bin. |
 | Make the interface yours | Four appearance presets, custom colors, text size, compact controls, and JSON theme import/export. |
 | Watch moving images | Play or pause supported animated images, or browse a folder as a slideshow. |
 | Keep the client current | Standalone update checks, an installation helper and a default-image-viewer setup flow. |

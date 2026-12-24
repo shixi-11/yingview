@@ -138,6 +138,7 @@ internal static class Program
             VerifyLayout(window);
             YingView.AppTests.BackgroundAssertions.Run(window, Output);
             Pump(YingView.AppTests.PhotoSelectionAssertions.Run(Output));
+            Pump(YingView.AppTests.ImageMenuAssertions.Run(Output));
             var originalBackground = settings.Background;
             window.Width = 1280; window.Height = 800;
             InvokeVoid(window, "SetCanvasBackground", "black");

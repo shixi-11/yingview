@@ -52,6 +52,10 @@ struct PhotoSelectionView: View {
                             Button(Copy.t("查看原图", "View original")) { model.previewPhoto(url) }
                             Button(Copy.t("将此图移到废纸篓…", "Move this photo to Trash…")) { model.trashPhoto(url) }
                             Divider()
+                            Button(Copy.t("复制图片", "Copy image")) { model.selectForContext(url); let photos = model.selectedPhotos; Task { await ImageActions.copy(photos) } }
+                            Button(Copy.t("复制路径", "Copy file path")) { model.selectForContext(url); ImageActions.copyPaths(model.selectedPhotos) }
+                            Button(Copy.t("在访达中显示", "Show in Finder")) { model.selectForContext(url); ImageActions.reveal(model.selectedPhotos) }
+                            Divider()
                             Button(Copy.t("移出本次选片", "Remove from this selection")) { model.selectForContext(url); model.removeSelectedPhotos() }
                             Button(Copy.t("移动到文件夹…", "Move to folder…")) { model.selectForContext(url); model.choosePhotoMoveFolder() }
                         }

@@ -60,6 +60,7 @@ internal sealed class PhotoPreviewView : UserControl, IDisposable
         toolbar.Children.Add(arrows); toolbar.Children.Add(_position);
         DockPanel.SetDock(toolbar, Dock.Top); root.Children.Add(toolbar);
         var stage = new Grid(); stage.Children.Add(_surface); stage.Children.Add(_message); root.Children.Add(stage); Content = root;
+        ImageContextMenu.Attach(stage, T, () => _deleting ? null : new(CurrentPath, _surface.Document, _recycle is null ? null : DeleteCurrentAsync), ShowNotice);
         PreviewKeyDown += async (_, e) =>
         {
             if (_deleting || (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) != 0) return;
@@ -109,6 +110,12 @@ internal sealed class PhotoPreviewView : UserControl, IDisposable
             _deleting = false;
             if (!_closed) { IsEnabled = true; Focus(); }
         }
+    }
+    private async void ShowNotice(string text)
+    {
+        _position.Text = text;
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        if (_position.Text == text) UpdatePosition();
     }
     private void UpdatePosition()
     {

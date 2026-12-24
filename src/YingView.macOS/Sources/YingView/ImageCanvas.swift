@@ -11,9 +11,10 @@ struct ImageCanvas: NSViewRepresentable {
     var navigate: (Int) -> Void = { _ in }
     var delete: () -> Void = {}
     var drop: ([URL]) -> Void = { _ in }
+    var contextMenu: () -> NSMenu? = { nil }
     func makeNSView(context: Context) -> CanvasView { CanvasView() }
     func updateNSView(_ view: CanvasView, context: Context) {
-        view.navigate = navigate; view.deleteImage = delete; view.dropURLs = drop
+        view.navigate = navigate; view.deleteImage = delete; view.dropURLs = drop; view.imageMenu = contextMenu
         if view.revision != revision || view.firstImage !== image?.frames.first {
             view.revision = revision; view.setImage(image)
         }
@@ -41,6 +42,8 @@ final class CanvasView: NSView {
     var navigate: (Int) -> Void = { _ in }
     var deleteImage: () -> Void = {}
     var dropURLs: ([URL]) -> Void = { _ in }
+    var imageMenu: () -> NSMenu? = { nil }
+    override func menu(for event: NSEvent) -> NSMenu? { imageMenu() }
     override var acceptsFirstResponder: Bool { true }
     override var isOpaque: Bool { false }
     override init(frame frameRect: NSRect) {
