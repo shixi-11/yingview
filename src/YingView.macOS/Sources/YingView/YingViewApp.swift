@@ -152,10 +152,15 @@ struct ViewerWindow: View {
     private func control(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol) }.help(label).accessibilityLabel(label)
     }
+    private func imageMenu(_ image: DecodedImage?, url: URL?) -> NSMenu? {
+        var trash: (() -> Void)?
+        if url == model.current { trash = { model.trashFromKeyboard() } }
+        return ImageActions.menu(image: image?.frames.first, url: url, trash: trash)
+    }
     private func canvas(image: DecodedImage?, url: URL?, message: String?, loading: Bool) -> some View {
         ZStack {
             ImageCanvas(image: image, revision: model.revision, rotation: model.rotation, commandID: model.commandID, command: model.command, navigate: model.move, delete: model.trashFromKeyboard, drop: model.openURLs,
-                        contextMenu: { loading ? nil : ImageActions.menu(image: image?.frames.first, url: url, trash: url == model.current ? model.trashFromKeyboard : nil) })
+                        contextMenu: { loading ? nil : imageMenu(image, url: url) })
             if loading { ProgressView().allowsHitTesting(false) }
             if let message {
                 VStack(spacing: 14) {
