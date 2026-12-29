@@ -4,11 +4,26 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PACKAGE="$ROOT/src/YingView.macOS"
 VERSION="$(python3 -c 'import xml.etree.ElementTree as E,sys;print(E.parse(sys.argv[1]).findtext("PropertyGroup/Version"))' "$ROOT/src/YingView/YingView.csproj")"
 SOURCE="$(git -C "$ROOT" rev-parse HEAD)"
-swift test --package-path "$PACKAGE"
-swift build --package-path "$PACKAGE" -c release --arch arm64 --arch x86_64
-BIN="$(swift build --package-path "$PACKAGE" -c release --arch arm64 --arch x86_64 --show-bin-path)"
-# Newer Xcode versions accept a single architecture per -verify_arch call.
-for ARCH in arm64 x86_64; do lipo "$BIN/YingView" -verify_arch "$ARCH"; done
+MINIMUM="$(python3 -c 'import plistlib,sys;print(plistlib.load(open(sys.argv[1],"rb"))["LSMinimumSystemVersion"])' "$PACKAGE/Info.plist")"
+SDK="$(xcrun --sdk macosx --show-sdk-version)"
+# XCTest ships with Xcode only. Set TEST_DEVELOPER_DIR to an Xcode when packaging with the Command Line Tools.
+env ${TEST_DEVELOPER_DIR:+DEVELOPER_DIR="$TEST_DEVELOPER_DIR"} swift test --package-path "$PACKAGE" --scratch-path "$PACKAGE/.build/tests"
+BIN="$PACKAGE/.build/universal"
+mkdir -p "$BIN"
+SLICES=()
+for ARCH in arm64 x86_64; do
+  # Newer Xcode versions record the deployment target as the SDK version, and macOS then opens two windows for one file.
+  BUILD=(swift build --package-path "$PACKAGE" --scratch-path "$PACKAGE/.build/$ARCH" -c release --arch "$ARCH" -Xlinker -platform_version -Xlinker macos -Xlinker "$MINIMUM" -Xlinker "$SDK")
+  "${BUILD[@]}"
+  SLICES+=("$("${BUILD[@]}" --show-bin-path)/YingView")
+done
+lipo -create "${SLICES[@]}" -output "$BIN/YingView"
+for ARCH in arm64 x86_64; do
+  # Newer Xcode versions accept a single architecture per -verify_arch call.
+  lipo "$BIN/YingView" -verify_arch "$ARCH"
+  RECORDED="$(vtool -arch "$ARCH" -show-build "$BIN/YingView" | awk '$1=="minos"||$1=="sdk"{printf "%s ",$2}')"
+  [ "$RECORDED" = "$MINIMUM $SDK " ] || { echo "Unexpected minimum macOS and SDK versions for $ARCH: $RECORDED"; exit 1; }
+done
 for LANGUAGE in zh-CN en-US; do
   NAME="YingView"; [ "$LANGUAGE" != zh-CN ] || NAME="映窗"
   DEST="$ROOT/dist/macOS-$LANGUAGE"
