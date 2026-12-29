@@ -17,6 +17,18 @@ internal static class Program
 {
     private static readonly string Output = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "output", "app-tests"));
 
+    /// <summary>The real startup, queued by the constructor, opens a maximized viewer that would cover the desktop of whoever runs the tests.</summary>
+    private static App CreateApp()
+    {
+        var queued = new List<DispatcherOperation>();
+        void Collect(object sender, DispatcherHookEventArgs e) => queued.Add(e.Operation);
+        var hooks = Dispatcher.CurrentDispatcher.Hooks; hooks.OperationPosted += Collect;
+        var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        hooks.OperationPosted -= Collect;
+        foreach (var operation in queued) operation.Abort();
+        return app;
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -76,7 +88,7 @@ internal static class Program
             var plan = DefaultAppService.CreateRegistrationPlan("zh", Path.GetFullPath(args[1]));
             var before = DefaultAppService.GetAssociations("zh");
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
-            var testApp = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var testApp = CreateApp();
             testApp.InitializeComponent(); testApp.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             var calls = 0;
             DefaultAppService.BatchResult? result = null;
@@ -123,7 +135,7 @@ internal static class Program
         Check((int)identitySetter.Invoke(null, new object[] { "Shixi.YingView.Tests" })! == 0,
             "The documented process identity API must accept a stable desktop identity before any WPF window is created.");
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
-        var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var app = CreateApp();
         app.InitializeComponent();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         File.WriteAllText(Path.Combine(Output, "result.txt"), "RUNNING\n");
