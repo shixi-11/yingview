@@ -7,7 +7,8 @@ SOURCE="$(git -C "$ROOT" rev-parse HEAD)"
 swift test --package-path "$PACKAGE"
 swift build --package-path "$PACKAGE" -c release --arch arm64 --arch x86_64
 BIN="$(swift build --package-path "$PACKAGE" -c release --arch arm64 --arch x86_64 --show-bin-path)"
-lipo "$BIN/YingView" -verify_arch arm64 x86_64
+# Newer Xcode versions accept a single architecture per -verify_arch call.
+for ARCH in arm64 x86_64; do lipo "$BIN/YingView" -verify_arch "$ARCH"; done
 for LANGUAGE in zh-CN en-US; do
   NAME="YingView"; [ "$LANGUAGE" != zh-CN ] || NAME="映窗"
   DEST="$ROOT/dist/macOS-$LANGUAGE"
