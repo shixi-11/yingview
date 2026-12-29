@@ -71,6 +71,9 @@ public partial class MainWindow : Window
         Surface.ViewChanged += UpdateStatus;
         Surface.FullscreenRequested += ToggleFullscreen;
         AttachImageMenu();
+        // A clicked view button must not keep the keyboard, or the next R, H or arrow key would miss the image.
+        foreach (var button in new[] { FitButton, ActualButton, ZoomInButton, ZoomOutButton, RotateButton, FilmstripToggleButton })
+            button.Click += (_, _) => { if (InputManager.Current.MostRecentInputDevice is not KeyboardDevice) Surface.Focus(); };
         _toastTimer.Tick += (_, _) => { Toast.Visibility = Visibility.Collapsed; _toastTimer.Stop(); };
         _slideshow.Tick += async (_, _) => { if (!_loading && _files.Length > 1) await Navigate(1); };
         PreviewKeyDown += KeyPressed;
@@ -197,7 +200,7 @@ public partial class MainWindow : Window
         }
         MoreMenu.Items.Add(Item(T("缩略图栏", "Thumbnail strip") + "    T", ToggleFilmstrip, _settings.Filmstrip));
         MoreMenu.Items.Add(Item(T("图片信息", "Image information") + "    I", ToggleInfo, InfoPanel.Visibility == Visibility.Visible));
-        MoreMenu.Items.Add(Item(T("镜像查看", "Mirror view") + "    H", () => Surface.Mirror(), Surface.Mirrored));
+        MoreMenu.Items.Add(Item(T("镜像查看", "Mirror view") + "    H", ToggleMirror, Surface.Mirrored));
         MoreMenu.Items.Add(Item(T("幻灯片 · 每4秒", "Slideshow · every 4 seconds") + "    P", ToggleSlideshow, _slideshow.IsEnabled));
         MoreMenu.Items.Add(Item(T("暂停 / 播放动图", "Pause / play animation") + "    Space", () => Surface.PauseAnimation()));
         MoreMenu.Items.Add(Item(T("打开图片后进入全屏", "Fullscreen when opening images"), () => { _settings.FullscreenOnOpen = !_settings.FullscreenOnOpen; SaveSettings(); BuildMenu(); }, _settings.FullscreenOnOpen));
@@ -643,6 +646,7 @@ public partial class MainWindow : Window
     private void ShowToast(string text) { ToastText.Text = text; Toast.Visibility = Visibility.Visible; _toastTimer.Stop(); _toastTimer.Start(); }
     private void ToggleFilmstrip() { _settings.Filmstrip = !_settings.Filmstrip; ApplyChrome(); BuildMenu(); if (_settings.Filmstrip) _ = BuildThumbnails(); SaveSettings(); }
     private void ToggleInfo() { InfoPanel.Visibility = InfoPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible; BuildMenu(); }
+    private void ToggleMirror() { Surface.Mirror(); BuildMenu(); }
     private void ToggleSlideshow()
     {
         if (_files.Length < 2) { ShowToast(T("打开包含多张图片的文件夹即可播放", "Open a folder with multiple images to start a slideshow")); return; }
@@ -878,7 +882,7 @@ public partial class MainWindow : Window
             case Key.Add: case Key.OemPlus: Surface.Zoom(1.2); break;
             case Key.Subtract: case Key.OemMinus: Surface.Zoom(1 / 1.2); break;
             case Key.R: Surface.Rotate(); break;
-            case Key.H: Surface.Mirror(); break;
+            case Key.H: ToggleMirror(); break;
             case Key.T: ToggleFilmstrip(); break;
             case Key.I: ToggleInfo(); break;
             case Key.P: ToggleSlideshow(); break;
