@@ -77,7 +77,7 @@ internal static class OrientationAssertions
             await (Task)typeof(MainWindow).GetMethod("OpenPaths", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(viewer, [new[] { path }])!;
             ImageSurface surface = Part<ImageSurface>("Surface"); Button hint = Part<Button>("MirrorRestoreButton"); Border toast = Part<Border>("Toast"), bar = Part<Border>("Toolbar");
             TextBlock label = Part<TextBlock>("MirrorRestoreLabel"), message = Part<TextBlock>("ToastText"); var icon = Part<FrameworkElement>("MirrorRestoreIcon");
-            var hintText = language == "zh" ? "已镜像 · 点此恢复" : "Mirrored · Restore"; var toastText = language == "zh" ? "已镜像 · 按 H 恢复" : "Mirrored · Press H to restore";
+            var hintText = language == "zh" ? "取消镜像" : "Unmirror"; var toastText = language == "zh" ? "已镜像" : "Mirrored";
             void Click(string name) => Part<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             void Press(Key key) => PressKey(viewer, source, key);
             // An unopened window has no layout of its own, so lay its content out directly.
@@ -95,7 +95,7 @@ internal static class OrientationAssertions
                 LayOut(width); var before = Middle();
                 Check(bar.ActualWidth == width && hint.Visibility == Visibility.Collapsed, $"{at}: an upright image must show no mirror hint.");
                 Press(Key.H); LayOut(width);
-                Check(hint.Visibility == Visibility.Visible && (string)hint.ToolTip == hintText && label.Text == hintText, $"{at}: mirroring must show the restore hint.");
+                Check(hint.Visibility == Visibility.Visible && (string)hint.ToolTip == hintText + " · H" && label.Text == hintText, $"{at}: mirroring must show the restore hint.");
                 Check(Middle() == before, $"{at}: the hint moved the toolbar from {before} to {Middle()}.");
                 Check(label.Visibility != icon.Visibility, $"{at}: the hint must be either text or an icon.");
                 if (width == 720) Check(icon.Visibility == Visibility.Visible, $"{at}: a narrow window must use the icon.");
@@ -104,7 +104,7 @@ internal static class OrientationAssertions
                 Check(box.Left >= Bounds(Part<FrameworkElement>("ViewTools")).Right && box.Right <= Bounds(Part<Button>("RotateButton")).Left && box.Top >= 0 && box.Bottom <= bar.ActualHeight, $"{at}: the hint overlaps its neighbours: {box}.");
                 Check(Bounds(Part<Button>("CanvasToggleButton")).Left >= Bounds(Part<FrameworkElement>("ViewTools")).Right - 0.5, $"{at}: the tools beside the hint overlap the centered tools.");
                 Check(label.Visibility != Visibility.Visible || label.ActualWidth >= label.DesiredSize.Width && System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(label) is null, $"{at}: the hint text is cut off.");
-                Check(toast.Visibility == Visibility.Visible && message.Text == toastText, $"{at}: mirroring must explain how to restore.");
+                Check(toast.Visibility == Visibility.Visible && message.Text == toastText, $"{at}: mirroring must be announced.");
 
                 foreach (var rotate in new Action[] { () => Click("RotateButton"), () => Press(Key.R) })
                 {

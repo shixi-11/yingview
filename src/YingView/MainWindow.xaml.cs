@@ -131,7 +131,7 @@ public partial class MainWindow : Window
         Tip(PreviousButton, T("上一张", "Previous image") + " · ←"); Tip(NextButton, T("下一张", "Next image") + " · →");
         Tip(FitButton, T("保持比例，完整放大显示", "Enlarge to fit without cropping") + " · F");
         Tip(ActualButton, T("一个图片像素对应一个屏幕像素", "One image pixel per physical display pixel") + " · 1");
-        MirrorRestoreLabel.Text = T("已镜像 · 点此恢复", "Mirrored · Restore"); Tip(MirrorRestoreButton, MirrorRestoreLabel.Text);
+        MirrorRestoreLabel.Text = T("取消镜像", "Unmirror"); Tip(MirrorRestoreButton, MirrorRestoreLabel.Text + " · H");
         Tip(RotateButton, T("向右旋转", "Rotate clockwise") + " · R");
         ApplyCanvasBackground();
         Tip(FullscreenButton, T("全屏 / 退出全屏", "Enter / leave fullscreen") + " · F11");
@@ -650,7 +650,7 @@ public partial class MainWindow : Window
     private void ToggleFilmstrip() { _settings.Filmstrip = !_settings.Filmstrip; ApplyChrome(); BuildMenu(); if (_settings.Filmstrip) _ = BuildThumbnails(); SaveSettings(); }
     private void ToggleInfo() { InfoPanel.Visibility = InfoPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible; BuildMenu(); }
     private bool ShowsMirrored => Surface.Mirrored && Surface.Document is not null;
-    private string MirrorToast => T("已镜像 · 按 H 恢复", "Mirrored · Press H to restore");
+    private string MirrorToast => T("已镜像", "Mirrored");
     private void ToggleMirror() { Surface.Mirror(); BuildMenu(); if (ShowsMirrored) ShowToast(MirrorToast); }
     private void Rotate() { Surface.Rotate(); if (ShowsMirrored) ShowToast(MirrorToast); }
     private void MirrorRestoreClick(object sender, RoutedEventArgs e) { if (Surface.Mirrored) ToggleMirror(); Surface.Focus(); }
