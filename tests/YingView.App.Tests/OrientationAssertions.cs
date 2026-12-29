@@ -31,7 +31,7 @@ internal static class OrientationAssertions
             host.RootVisual = surface;
             var rotate = (Button)viewer.FindName("RotateButton");
             void Click() => rotate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            void Press(Key key) => viewer.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, Environment.TickCount, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent, Source = viewer });
+            void Press(Key key) => PressKey(viewer, source, key);
             bool MenuChecked() => ((MenuItem)viewer.FindName("MoreMenu")).Items.OfType<MenuItem>().Single(i => ((string)i.Header).StartsWith("镜像查看")).IsChecked;
 
             // The marked corner starts top-left. Clockwise turns move it around the image; mirroring starts it top-right.
@@ -62,8 +62,75 @@ internal static class OrientationAssertions
             Check(ReferenceEquals(FocusManager.GetFocusedElement(focused), focused.FindName("Surface")), $"{name} must hand the keyboard back to the image.");
         }
         focused.Close();
+        await MirrorHint(folder, source, Check);
         Console.WriteLine("Image orientation assertions passed.");
     }
+
+    /// <summary>The mirrored state is announced beside Rotate, never moves the centered tools, and is one click away from normal.</summary>
+    private static async Task MirrorHint(string folder, HwndSource source, Action<bool, string> Check)
+    {
+        var path = Path.Combine(folder, "marked-60x40.png");
+        foreach (var (language, scale, compact, theme) in new[] { ("zh", 1.0, false, 0), ("zh", 1.3, true, 1), ("en", 1.0, true, 1), ("en", 1.3, false, 0) })
+        {
+            var viewer = new MainWindow(new Preferences(Path.Combine(folder, "hint.json")) { Language = language, TextScale = scale, CompactToolbar = compact, Theme = ViewerTheme.BuiltIn[theme] }, []);
+            T Part<T>(string name) where T : FrameworkElement => (T)viewer.FindName(name);
+            await (Task)typeof(MainWindow).GetMethod("OpenPaths", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(viewer, [new[] { path }])!;
+            ImageSurface surface = Part<ImageSurface>("Surface"); Button hint = Part<Button>("MirrorRestoreButton"); Border toast = Part<Border>("Toast"), bar = Part<Border>("Toolbar");
+            TextBlock label = Part<TextBlock>("MirrorRestoreLabel"), message = Part<TextBlock>("ToastText"); var icon = Part<FrameworkElement>("MirrorRestoreIcon");
+            var hintText = language == "zh" ? "已镜像 · 点此恢复" : "Mirrored · Restore"; var toastText = language == "zh" ? "已镜像 · 按 H 恢复" : "Mirrored · Press H to restore";
+            void Click(string name) => Part<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            void Press(Key key) => PressKey(viewer, source, key);
+            // An unopened window has no layout of its own, so lay its content out directly.
+            void LayOut(double width)
+            {
+                viewer.ApplyResponsiveToolbar(width);
+                var content = (Grid)viewer.Content; content.Measure(new Size(width, 600)); content.Arrange(new Rect(0, 0, width, 600)); content.UpdateLayout();
+            }
+            Rect Bounds(FrameworkElement part) => part.TransformToAncestor(bar).TransformBounds(new Rect(part.RenderSize));
+            string Middle() => string.Join(" ", new[] { "FitButton", "ActualButton", "ZoomOutButton", "ZoomLabel", "ZoomInButton", "RotateButton", "DeleteButton" }.Select(n => Bounds(Part<FrameworkElement>(n))).Select(b => FormattableString.Invariant($"{b.X:0.##}+{b.Width:0.##}")));
+
+            foreach (var width in new[] { 720.0, 800, 960, 1040, 1280, 1920 })
+            {
+                var at = $"{language}, text {scale}, width {width}";
+                LayOut(width); var before = Middle();
+                Check(bar.ActualWidth == width && hint.Visibility == Visibility.Collapsed, $"{at}: an upright image must show no mirror hint.");
+                Press(Key.H); LayOut(width);
+                Check(hint.Visibility == Visibility.Visible && (string)hint.ToolTip == hintText && label.Text == hintText, $"{at}: mirroring must show the restore hint.");
+                Check(Middle() == before, $"{at}: the hint moved the toolbar from {before} to {Middle()}.");
+                Check(label.Visibility != icon.Visibility, $"{at}: the hint must be either text or an icon.");
+                if (width == 720) Check(icon.Visibility == Visibility.Visible, $"{at}: a narrow window must use the icon.");
+                if (width == 1920) Check(label.Visibility == Visibility.Visible, $"{at}: a wide window must spell the hint out.");
+                var box = Bounds(hint);
+                Check(box.Left >= Bounds(Part<FrameworkElement>("ViewTools")).Right && box.Right <= Bounds(Part<Button>("RotateButton")).Left && box.Top >= 0 && box.Bottom <= bar.ActualHeight, $"{at}: the hint overlaps its neighbours: {box}.");
+                Check(Bounds(Part<Button>("CanvasToggleButton")).Left >= Bounds(Part<FrameworkElement>("ViewTools")).Right - 0.5, $"{at}: the tools beside the hint overlap the centered tools.");
+                Check(label.Visibility != Visibility.Visible || label.ActualWidth >= label.DesiredSize.Width && System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(label) is null, $"{at}: the hint text is cut off.");
+                Check(toast.Visibility == Visibility.Visible && message.Text == toastText, $"{at}: mirroring must explain how to restore.");
+
+                foreach (var rotate in new Action[] { () => Click("RotateButton"), () => Press(Key.R) })
+                {
+                    toast.Visibility = Visibility.Collapsed; rotate();
+                    Check(toast.Visibility == Visibility.Visible && message.Text == toastText, $"{at}: rotating a mirrored image must repeat the reminder.");
+                }
+                Click("MirrorRestoreButton"); LayOut(width);
+                Check(!surface.Mirrored && hint.Visibility == Visibility.Collapsed && toast.Visibility == Visibility.Collapsed && Middle() == before && Part<TextBlock>("CanvasButtonLabel").Visibility == Visibility.Visible, $"{at}: clicking the hint must restore the image and the toolbar.");
+                Check(ReferenceEquals(FocusManager.GetFocusedElement(viewer), surface), $"{at}: restoring must hand the keyboard back to the image.");
+                Click("RotateButton"); Check(toast.Visibility == Visibility.Collapsed, $"{at}: rotating an upright image must not show the reminder.");
+            }
+            // The hint adapts while the image stays mirrored, and disappears with the next image.
+            Press(Key.H);
+            foreach (var width in new[] { 1920.0, 720, 1920 }) { LayOut(width); Check((width == 720 ? icon : label).Visibility == Visibility.Visible, $"{language}: resizing to {width} must adapt the hint."); }
+            await (Task)typeof(MainWindow).GetMethod("OpenPaths", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(viewer, [new[] { path }])!;
+            LayOut(1920); Check(!surface.Mirrored && hint.Visibility == Visibility.Collapsed && toast.Visibility == Visibility.Collapsed, "Opening an image must clear the mirror hint.");
+            viewer.Close();
+        }
+    }
+
+    private static void PressKey(MainWindow viewer, HwndSource source, Key key)
+    {
+        SetKeyboardState(new byte[256]); // Only this thread's view: a Ctrl or Alt held by whoever is at the keyboard must not turn H into another shortcut.
+        viewer.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, Environment.TickCount, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent, Source = viewer });
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetKeyboardState(byte[] state);
 
     private static void SaveMarked(string path, int width, int height)
     {

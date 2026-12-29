@@ -44,7 +44,7 @@ public partial class MainWindow : Window
     private bool _updateChecked;
     private UpdateWindow? _updateWindow;
     private double _interfaceScale;
-    private bool _compactToolbar;
+    private bool _compactToolbar; private double _canvasToggleWidth;
     private WindowState _previousState;
     private Review.PhotoSelectionView? _selectionView;
     private string? _error;
@@ -95,6 +95,7 @@ public partial class MainWindow : Window
             if (IsVisible && result.Status == UpdateCheckStatus.UpdateAvailable) ShowUpdates(result);
         };
         SizeChanged += (_, _) => ApplyResponsiveToolbar();
+        Toolbar.LayoutUpdated += (_, _) => PlaceMirrorHint();
         Loaded += async (_, _) =>
         {
             WindowState = WindowState.Maximized;
@@ -130,6 +131,7 @@ public partial class MainWindow : Window
         Tip(PreviousButton, T("上一张", "Previous image") + " · ←"); Tip(NextButton, T("下一张", "Next image") + " · →");
         Tip(FitButton, T("保持比例，完整放大显示", "Enlarge to fit without cropping") + " · F");
         Tip(ActualButton, T("一个图片像素对应一个屏幕像素", "One image pixel per physical display pixel") + " · 1");
+        MirrorRestoreLabel.Text = T("已镜像 · 点此恢复", "Mirrored · Restore"); Tip(MirrorRestoreButton, MirrorRestoreLabel.Text);
         Tip(RotateButton, T("向右旋转", "Rotate clockwise") + " · R");
         ApplyCanvasBackground();
         Tip(FullscreenButton, T("全屏 / 退出全屏", "Enter / leave fullscreen") + " · F11");
@@ -632,6 +634,7 @@ public partial class MainWindow : Window
         ZoomLabel.Text = doc is null ? "—" : $"{Surface.View.Scale * Surface.View.DpiScale * 100:0.#}%";
         PreviousButton.IsEnabled = NextButton.IsEnabled = _files.Length > 1 && !_deleting;
         foreach (var button in new[] { FitButton, ActualButton, ZoomInButton, ZoomOutButton, RotateButton }) button.IsEnabled = doc is not null;
+        if (!ShowsMirrored && ToastText.Text == MirrorToast) { Toast.Visibility = Visibility.Collapsed; _toastTimer.Stop(); }
         DeleteButton.IsEnabled = _current is not null && !_loading && !_deleting && !_currentFileMissing;
         FitButton.Background = doc is not null && !Surface.View.HasManualZoom && Surface.View.FitMode == ViewportFitMode.Contain ? (Brush)Application.Current.Resources["HoverBrush"] : Brushes.Transparent;
         if (_loading) InfoText.Text = T("正在打开…", "Opening…");
@@ -646,7 +649,43 @@ public partial class MainWindow : Window
     private void ShowToast(string text) { ToastText.Text = text; Toast.Visibility = Visibility.Visible; _toastTimer.Stop(); _toastTimer.Start(); }
     private void ToggleFilmstrip() { _settings.Filmstrip = !_settings.Filmstrip; ApplyChrome(); BuildMenu(); if (_settings.Filmstrip) _ = BuildThumbnails(); SaveSettings(); }
     private void ToggleInfo() { InfoPanel.Visibility = InfoPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible; BuildMenu(); }
-    private void ToggleMirror() { Surface.Mirror(); BuildMenu(); }
+    private bool ShowsMirrored => Surface.Mirrored && Surface.Document is not null;
+    private string MirrorToast => T("已镜像 · 按 H 恢复", "Mirrored · Press H to restore");
+    private void ToggleMirror() { Surface.Mirror(); BuildMenu(); if (ShowsMirrored) ShowToast(MirrorToast); }
+    private void Rotate() { Surface.Rotate(); if (ShowsMirrored) ShowToast(MirrorToast); }
+    private void MirrorRestoreClick(object sender, RoutedEventArgs e) { if (Surface.Mirrored) ToggleMirror(); Surface.Focus(); }
+    /// <summary>
+    /// Shows the mirror hint in the free space right of the centered tools: as text, else as an icon, else as an icon
+    /// that takes the place of the background label. The centered tools never move.
+    /// </summary>
+    private void PlaceMirrorHint()
+    {
+        if (!ShowsMirrored)
+        {
+            MirrorRestoreButton.Visibility = Visibility.Collapsed; ShowCanvasLabel(true); ImageTools.Margin = default; return;
+        }
+        if (CanvasButtonLabel.Visibility == Visibility.Visible) _canvasToggleWidth = CanvasToggleButton.ActualWidth;
+        var text = new TextBlock { Text = MirrorRestoreLabel.Text, FontFamily = MirrorRestoreButton.FontFamily, FontSize = MirrorRestoreButton.FontSize, FontWeight = MirrorRestoreButton.FontWeight };
+        text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        // Whole device pixels, so layout rounding cannot nudge the centered tools.
+        var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double Snap(double width) => Math.Ceiling(width * dpi) / dpi;
+        double full = Snap(text.DesiredSize.Width + 22), icon = Snap(34), swatch = Snap(32);
+        var margins = MirrorRestoreButton.Margin.Left + MirrorRestoreButton.Margin.Right;
+        var room = ToolbarGrid.ColumnDefinitions[2].Offset - ViewTools.TranslatePoint(new Point(ViewTools.ActualWidth, 0), ToolbarGrid).X;
+        bool showText = room >= full + margins + 8, showLabel = showText || room >= icon + margins;
+        MirrorRestoreLabel.Visibility = showText ? Visibility.Visible : Visibility.Collapsed;
+        MirrorRestoreIcon.Visibility = showText ? Visibility.Collapsed : Visibility.Visible;
+        ShowCanvasLabel(showLabel, swatch);
+        MirrorRestoreButton.Width = showText ? full : icon;
+        MirrorRestoreButton.Visibility = Visibility.Visible;
+        // The negative margin keeps the column as wide as it is without the hint.
+        ImageTools.Margin = new Thickness((showLabel ? 0 : _canvasToggleWidth - swatch) - MirrorRestoreButton.Width - margins, 0, 0, 0);
+    }
+    private void ShowCanvasLabel(bool show, double widthWithout = double.NaN)
+    {
+        CanvasButtonLabel.Visibility = show ? Visibility.Visible : Visibility.Collapsed; CanvasToggleButton.Width = show ? double.NaN : widthWithout;
+    }
     private void ToggleSlideshow()
     {
         if (_files.Length < 2) { ShowToast(T("打开包含多张图片的文件夹即可播放", "Open a folder with multiple images to start a slideshow")); return; }
@@ -665,13 +704,15 @@ public partial class MainWindow : Window
         FilmstripChevron.Text = _settings.Filmstrip ? "\uE70D" : "\uE70E";
         ApplyResponsiveToolbar();
     }
-    private void ApplyResponsiveToolbar()
+    private void ApplyResponsiveToolbar() => ApplyResponsiveToolbar(ActualWidth);
+    internal void ApplyResponsiveToolbar(double width)
     {
         if (ZoomLabel is null) return;
-        PhotoSelectionButton.Visibility = ActualWidth > 980 * Math.Max(1, _interfaceScale) ? Visibility.Visible : Visibility.Collapsed;
-        var showZoom = ActualWidth > 900 * Math.Max(1, _interfaceScale);
+        ShowCanvasLabel(true); // Measured again before the mirror hint may hide it.
+        PhotoSelectionButton.Visibility = width > 980 * Math.Max(1, _interfaceScale) ? Visibility.Visible : Visibility.Collapsed;
+        var showZoom = width > 900 * Math.Max(1, _interfaceScale);
         ZoomLabel.Visibility = ZoomInButton.Visibility = ZoomOutButton.Visibility = showZoom ? Visibility.Visible : Visibility.Collapsed;
-        DetailsLabel.Visibility = ActualWidth > 860 ? Visibility.Visible : Visibility.Collapsed;
+        DetailsLabel.Visibility = width > 860 ? Visibility.Visible : Visibility.Collapsed;
     }
     private void ApplyInterfaceScale(double scale)
     {
@@ -808,7 +849,7 @@ public partial class MainWindow : Window
     private void ActualClick(object sender, RoutedEventArgs e) => Surface.Fit(ViewportFitMode.Actual);
     private void ZoomInClick(object sender, RoutedEventArgs e) => Surface.Zoom(1.2);
     private void ZoomOutClick(object sender, RoutedEventArgs e) => Surface.Zoom(1 / 1.2);
-    private void RotateClick(object sender, RoutedEventArgs e) => Surface.Rotate();
+    private void RotateClick(object sender, RoutedEventArgs e) => Rotate();
     private void FullscreenClick(object sender, RoutedEventArgs e) => ToggleFullscreen();
     private void CopyPath() { if (_current is { } path) ImageContextMenu.CopyPath(path, T, ShowToast); }
     private async void CopyImage()
@@ -881,7 +922,7 @@ public partial class MainWindow : Window
             case Key.D1: case Key.NumPad1: Surface.Fit(ViewportFitMode.Actual); break;
             case Key.Add: case Key.OemPlus: Surface.Zoom(1.2); break;
             case Key.Subtract: case Key.OemMinus: Surface.Zoom(1 / 1.2); break;
-            case Key.R: Surface.Rotate(); break;
+            case Key.R: Rotate(); break;
             case Key.H: ToggleMirror(); break;
             case Key.T: ToggleFilmstrip(); break;
             case Key.I: ToggleInfo(); break;
