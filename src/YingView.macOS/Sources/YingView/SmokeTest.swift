@@ -34,6 +34,51 @@ import YingViewCore
         let decoded = try ImageDecoder.decode(url)
         try require(decoded.width > 100 && decoded.height > 100, "Rendered dimensions")
     }
+    static func viewerTitles() -> [String] {
+        NSApp.windows.filter { $0.isVisible && $0.styleMask.contains(.resizable) }.map(\.title).sorted()
+    }
+    /// Sends the same open request as Finder and the Dock, then compares the titles of all viewer windows.
+    static func openLikeFinder(_ urls: [URL], expecting names: [String?], _ message: String) async throws {
+        if !urls.isEmpty { NSApp.delegate?.application?(NSApp, open: urls) }
+        let expected = names.map { $0.map { "\($0) — \(Copy.brand)" } ?? Copy.brand }.sorted()
+        for _ in 0..<150 where viewerTitles() != expected { try await Task.sleep(nanoseconds: 20_000_000) }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try require(viewerTitles() == expected, "\(message); windows=\(viewerTitles())")
+    }
+    static func checkWindows(model: ViewerModel, in root: URL) async throws {
+        let folder = root.appendingPathComponent("windows", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let a = folder.appendingPathComponent("a.png"), b = folder.appendingPathComponent("b.png"), c = folder.appendingPathComponent("c.png")
+        for url in [a, b, c] { try fixture(at: url, width: 60, height: 40) }
+        model.clearPhotoImport(); try await Task.sleep(nanoseconds: 300_000_000)
+        try await openLikeFinder([a], expecting: ["a.png"], "An empty window takes the first picture")
+        try require(model.files.count == 3 && model.current.map { ViewerLogic.sameFile($0, a) } == true, "The empty window browses the folder of its picture")
+        try await openLikeFinder([b], expecting: ["a.png", "b.png"], "Another picture opens one window and keeps the first")
+        try await openLikeFinder([b], expecting: ["a.png", "b.png", "b.png"], "The same picture again opens one more window")
+        try await openLikeFinder([c, b], expecting: ["a.png", "b.png", "b.png", "b.png"], "Several pictures share one new window")
+        model.clearPhotoImport(); try await Task.sleep(nanoseconds: 300_000_000)
+        try await openLikeFinder([c, a], expecting: ["a.png", "b.png", "b.png", "b.png"], "An empty window takes several pictures")
+        try require(model.files.map(\.lastPathComponent) == ["a.png", "c.png"], "A request with several pictures browses exactly those pictures")
+        try await openLikeFinder([c], expecting: ["a.png", "b.png", "b.png", "b.png", "c.png"], "One more picture opens one more window")
+        try require(model.files.count == 2 && model.current.map { ViewerLogic.sameFile($0, a) } == true, "Later requests leave the first window unchanged")
+        NSApp.delegate?.application?(NSApp, open: [a])
+        try await openLikeFinder([c], expecting: ["a.png", "a.png", "b.png", "b.png", "b.png", "c.png", "c.png"], "Two requests in a row open two windows")
+        model.openURLs([c]); try await openLikeFinder([], expecting: ["a.png", "b.png", "b.png", "b.png", "c.png", "c.png", "c.png"], "Opening inside a window changes only that window")
+    }
+    /// Menu shortcuts reach the frontmost window even when macOS has not refreshed the menu.
+    static func checkShortcuts() async throws {
+        let viewers = NSApp.windows.compactMap { window in ViewerModel.windows.object(forKey: window).map { (window, $0) } }
+        try require(viewers.count > 1, "Shortcut test needs several windows")
+        try require(viewers.allSatisfy { !$0.0.isRestorable && !$0.0.frameAutosaveName.contains("unknown context") }, "Windows keep a stable frame name and are not restored empty")
+        for (window, model) in viewers + viewers.reversed() {
+            window.makeKeyAndOrderFront(nil); try await Task.sleep(nanoseconds: 100_000_000)
+            let before = viewers.map(\.1.showFilmstrip)
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "t", charactersIgnoringModifiers: "t", isARepeat: false, keyCode: 17) else { throw CocoaError(.featureUnsupported) }
+            try require(NSApp.mainMenu?.performKeyEquivalent(with: event) == true, "The menu accepts its shortcut")
+            try await Task.sleep(nanoseconds: 100_000_000)
+            try require(zip(viewers, before).allSatisfy { $0.1.showFilmstrip == ($0.1 === model ? !$1 : $1) }, "A shortcut changes only the frontmost window")
+        }
+    }
     static func run(model: ViewerModel) async {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("YingViewSmoke-\(UUID().uuidString)", isDirectory: true)
         do {
@@ -154,6 +199,10 @@ import YingViewCore
             try require(selector.photosOnPage.count == 8 && selector.visiblePhotoPage == 2, "User-controlled pagination for a 56-photo set")
             let viewSettings = ViewerModel(defaults: storage)
             try require(viewSettings.photoPageSize == 24 && viewSettings.photoThumbnailSize == 260, "Photo layout preferences survive reload")
+            viewSettings.beginAppearanceEdit(); viewSettings.accent = "green"; viewSettings.saveAppearance()
+            viewSettings.setPhotoPageSize(8); viewSettings.setFavorites([picks[1]], favorite: true)
+            try await Task.sleep(nanoseconds: 200_000_000)
+            try require(selector.accent == "green" && selector.photoPageSize == 8 && selector.favoriteIDs == viewSettings.favoriteIDs && viewSettings.files.isEmpty, "Windows share settings and favorites, not pictures")
             let pair = Array(selector.files.prefix(2))
             selector.photoSelection.replace([pair[0]]); selector.compareSelectedPhotos()
             try require(selector.compare && selector.secondURL == pair[1], "One selected photo starts comparison with its neighbor")
@@ -169,7 +218,9 @@ import YingViewCore
             try require(!FileManager.default.fileExists(atPath: pair[0].path) && FileManager.default.fileExists(atPath: firstTarget.path) && conflictBytes == sentinel && selector.selectedPhotos == [pair[1]], "Move keeps same-name originals and skips overwriting")
             selector.removeSelectedPhotos(); selector.clearPhotoImport()
             try require(selector.files.isEmpty && FileManager.default.fileExists(atPath: pair[1].path) && selector.favoriteIDs.contains(PhotoSelectionState.identity(firstTarget)), "Clearing and removing affect only the selection; moved favorites follow the new path")
-            let report = "PASS: fixture PNG decode; natural navigation; contain/enlargement; rotation; physical 100%; zoom; compare; corruption/moved-file recovery; refresh; fixture Trash; appearance rollback; persistent photo favorites; corrupt metadata preservation; non-adjacent comparison; deleted-pair reconciliation; page preferences; single-selection comparison; preview return; safe folder move; clear import; native PNG rendering.\n"
+            try await checkWindows(model: model, in: root)
+            try await checkShortcuts()
+            let report = "PASS: fixture PNG decode; natural navigation; contain/enlargement; rotation; physical 100%; zoom; compare; corruption/moved-file recovery; refresh; fixture Trash; appearance rollback; persistent photo favorites; corrupt metadata preservation; non-adjacent comparison; deleted-pair reconciliation; page preferences; single-selection comparison; preview return; safe folder move; clear import; one window per open request; shortcuts in the frontmost window; settings shared between windows; native PNG rendering.\n"
             try report.write(to: output.appendingPathComponent("smoke-test.txt"), atomically: true, encoding: .utf8)
             print(report)
             try FileManager.default.removeItem(at: root)

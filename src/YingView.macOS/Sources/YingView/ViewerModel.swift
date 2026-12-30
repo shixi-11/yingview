@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import ImageIO
 import UniformTypeIdentifiers
@@ -95,6 +96,17 @@ enum CanvasAction { case fit, actual, zoomIn, zoomOut }
     @Published var isEditingAppearance = false
     private var appearanceBackup: (String, Double, String)?
     private let defaults: UserDefaults
+    private var settingsObserver: AnyCancellable?
+    static let windows = NSMapTable<NSWindow, ViewerModel>.weakToWeakObjects()
+    static var frontmost: ViewerModel? {
+        ([NSApp.keyWindow, NSApp.mainWindow] + NSApp.orderedWindows).lazy.compactMap { $0.flatMap(windows.object(forKey:)) }.first
+    }
+    /// True from the creation of the window until its first open request is handled, so a second request cannot replace the first.
+    @Published var isOpening = true
+    var isIdle: Bool { !isOpening && files.isEmpty }
+    private var incoming: [URL] = []
+    private static weak var receiving: ViewerModel?
+    private static var early: [URL] = []
     private var loadTask: Task<Void, Never>?
     private var comparisonTask: Task<Void, Never>?
     private var comparisonGeneration = 0
@@ -109,15 +121,32 @@ enum CanvasAction { case fit, actual, zoomIn, zoomOut }
 
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults ?? (ProcessInfo.processInfo.arguments.contains("--smoke-test") ? UserDefaults(suiteName: "YingViewSmoke-\(UUID().uuidString)")! : .standard)
-        let pageSize = self.defaults.integer(forKey: "photoPageSize")
-        photoPageSize = Self.photoPageSizes.contains(pageSize) ? pageSize : 12
-        let thumbnailSize = self.defaults.double(forKey: "photoThumbnailSize")
-        photoThumbnailSize = (120...320).contains(thumbnailSize) ? thumbnailSize : 180
-        accent = self.defaults.string(forKey: "accent") ?? "blue"
-        preset = self.defaults.string(forKey: "preset") ?? "dark"
-        let stored = self.defaults.double(forKey: "textSize")
-        textSize = stored >= 11 && stored <= 20 ? stored : 13
-        if let data = self.defaults.dictionary(forKey: "photoSelections.v1"), let lists = data["lists"] as? [String: [String]], data["version"] as? Int == 1 { photoLists = lists }
+        let stored = StoredSettings(self.defaults)
+        photoPageSize = stored.pageSize; photoThumbnailSize = stored.thumbnailSize
+        (accent, textSize, preset) = stored.appearance
+        if let lists = stored.photoLists { photoLists = lists }
+        settingsObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: self.defaults)
+            .receive(on: RunLoop.main).sink { [weak self] _ in self?.syncSettings() }
+    }
+    private struct StoredSettings {
+        let pageSize: Int, thumbnailSize: Double, appearance: (String, Double, String), photoLists: [String: [String]]?
+        @MainActor init(_ defaults: UserDefaults) {
+            let page = defaults.integer(forKey: "photoPageSize"), thumbnail = defaults.double(forKey: "photoThumbnailSize"), text = defaults.double(forKey: "textSize")
+            pageSize = ViewerModel.photoPageSizes.contains(page) ? page : 12
+            thumbnailSize = (120...320).contains(thumbnail) ? thumbnail : 180
+            appearance = (defaults.string(forKey: "accent") ?? "blue", (11...20).contains(text) ? text : 13, defaults.string(forKey: "preset") ?? "dark")
+            let data = defaults.dictionary(forKey: "photoSelections.v1")
+            photoLists = data?["version"] as? Int == 1 ? data?["lists"] as? [String: [String]] : nil
+        }
+    }
+    /// Pictures belong to one window. Appearance, contact sheet layout and favorites stay the same in every window.
+    private func syncSettings() {
+        let stored = StoredSettings(defaults)
+        if appearanceBackup != nil { appearanceBackup = stored.appearance }
+        else if (accent, textSize, preset) != stored.appearance { (accent, textSize, preset) = stored.appearance }
+        if photoThumbnailSize != stored.thumbnailSize { photoThumbnailSize = stored.thumbnailSize }
+        if photoPageSize != stored.pageSize { setPhotoPageSize(stored.pageSize) }
+        if let lists = stored.photoLists, lists != photoLists { photoLists = lists; if favoritesOnly { photoSelection.retain(selectionFiles) } }
     }
     func perform(_ action: CanvasAction) { command = action; commandID += 1 }
     func fit() { perform(.fit) }
@@ -172,6 +201,20 @@ enum CanvasAction { case fit, actual, zoomIn, zoomOut }
     nonisolated private static func isRegularImage(_ url: URL) -> Bool {
         ImageDecoder.extensions.contains(url.pathExtension.lowercased()) &&
             (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+    }
+    /// macOS gives the first file of an open request to a window and the other files to the app delegate.
+    /// Together they form one picture list in that window.
+    func receive(_ urls: [URL]) {
+        if incoming.isEmpty { isOpening = true; DispatchQueue.main.async { self.openIncoming() } }
+        incoming += urls + Self.early; Self.early = []; Self.receiving = self
+    }
+    static func receiveOthers(_ urls: [URL]) {
+        if let receiving { receiving.receive(urls) } else { early = urls }
+    }
+    private func openIncoming() {
+        let urls = incoming
+        incoming = []; Self.receiving = nil
+        openURLs(urls); isOpening = false
     }
     func openURLs(_ urls: [URL]) {
         guard !photoBusy, let first = urls.first else { return }

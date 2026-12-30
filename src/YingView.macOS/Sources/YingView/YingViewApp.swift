@@ -3,15 +3,7 @@ import SwiftUI
 import YingViewCore
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
-    var openURLs: (([URL]) -> Void)?
-    private var pending: [URL] = []
-    func application(_ application: NSApplication, open urls: [URL]) {
-        if let openURLs { openURLs(urls) } else { pending.append(contentsOf: urls) }
-    }
-    func connect(_ model: ViewerModel) {
-        openURLs = { urls in Task { @MainActor in model.openURLs(urls) } }
-        if !pending.isEmpty { let urls = pending; pending = []; openURLs?(urls) }
-    }
+    func application(_ application: NSApplication, open urls: [URL]) { ViewerModel.receiveOthers(urls) }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
@@ -19,53 +11,69 @@ import YingViewCore
 @MainActor
 struct YingViewApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var model = ViewerModel()
-    @State private var started = false
     var body: some Scene {
-        WindowGroup(Copy.brand) {
-            ViewerWindow(model: model)
-                .frame(minWidth: 850, minHeight: 480)
-                .onAppear {
-                    delegate.connect(model)
-                    guard !started else { return }; started = true
-                    if ProcessInfo.processInfo.arguments.contains("--smoke-test") { Task { await SmokeTest.run(model: model) } }
-                    else if let path = ProcessInfo.processInfo.arguments.dropFirst().first(where: { !$0.hasPrefix("-") }) { model.open(URL(fileURLWithPath: path)) }
-                    DispatchQueue.main.async { localizeMenus() }
-                }
-                .onOpenURL { model.open($0) }
+        WindowGroup(Copy.brand) { ViewerScene() }
+            .commands { ViewerCommands() }
+    }
+}
+
+/// A window with its own pictures. macOS opens one for every request from Finder or the Dock, so windows must not share a model.
+/// The type name is part of the key that stores the window frame. A private type would change that key at every launch.
+struct ViewerScene: View {
+    @StateObject private var model = ViewerModel()
+    private static var launched = false
+    var body: some View {
+        ViewerWindow(model: model)
+            .frame(minWidth: 850, minHeight: 480)
+            .focusedSceneObject(model)
+            .onAppear {
+                DispatchQueue.main.async { localizeMenus(); model.isOpening = false }
+                guard !Self.launched else { return }; Self.launched = true
+                if ProcessInfo.processInfo.arguments.contains("--smoke-test") { Task { await SmokeTest.run(model: model) } }
+                else if let path = ProcessInfo.processInfo.arguments.dropFirst().first(where: { !$0.hasPrefix("-") }) { model.open(URL(fileURLWithPath: path)) }
+            }
+            .onOpenURL { model.receive([$0]) }
+            // A window that stays empty takes the next request. Otherwise macOS opens a new window.
+            .handlesExternalEvents(preferring: [], allowing: model.isIdle ? ["*"] : [])
+    }
+}
+
+/// macOS refreshes menu items late, so a keyboard shortcut can reach an item made for another window.
+/// Commands look up the frontmost window when they run. The focused model only sets which items look available.
+private struct ViewerCommands: Commands {
+    @FocusedObject private var model: ViewerModel?
+    private var front: ViewerModel? { ViewerModel.frontmost }
+    var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button(Copy.t("关于映窗", "About YingView")) { NSApp.orderFrontStandardAboutPanel(options: [.applicationName: Copy.brand]) }
+            Button(Copy.t("许可与授权…", "Licensing…")) { showLicensing() }
+            Button(Copy.t("自愿支持映窗", "Support YingView")) { NSWorkspace.shared.open(URL(string: Copy.chinese ? "https://shixilin.com/zh/support" : "https://shixilin.com/en/support")!) }
+            Button(Copy.t("合作联系", "Collaboration")) { NSWorkspace.shared.open(URL(string: "mailto:info@elevencapital.ltd")!) }
         }
-        .commands {
-            CommandGroup(replacing: .appInfo) {
-                Button(Copy.t("关于映窗", "About YingView")) { NSApp.orderFrontStandardAboutPanel(options: [.applicationName: Copy.brand]) }
-                Button(Copy.t("许可与授权…", "Licensing…")) { showLicensing() }
-                Button(Copy.t("自愿支持映窗", "Support YingView")) { NSWorkspace.shared.open(URL(string: Copy.chinese ? "https://shixilin.com/zh/support" : "https://shixilin.com/en/support")!) }
-                Button(Copy.t("合作联系", "Collaboration")) { NSWorkspace.shared.open(URL(string: "mailto:info@elevencapital.ltd")!) }
-            }
-            CommandGroup(replacing: .appSettings) {
-                Button(Copy.t("外观…", "Appearance…")) { model.beginAppearanceEdit() }.keyboardShortcut(",")
-            }
-            CommandGroup(replacing: .newItem) {
-                Button(Copy.t("打开图片…", "Open Images…")) { model.chooseImages() }.keyboardShortcut("o")
-                Button(Copy.t("打开文件夹…", "Open Folder…")) { model.chooseFolder() }.keyboardShortcut("o", modifiers: [.command, .shift])
-                Button(Copy.t("刷新", "Refresh")) { model.refresh() }.keyboardShortcut("r")
-                Divider()
-                Button(Copy.t("设为默认图片查看器…", "Set as Default Image Viewer…")) { model.setDefaultViewer() }
-            }
-            CommandMenu(Copy.t("图片", "Image")) {
-                Button(Copy.t("上一张", "Previous")) { model.move(-1) }.disabled(!model.canMove(-1))
-                Button(Copy.t("下一张", "Next")) { model.move(1) }.disabled(!model.canMove(1))
-                Divider()
-                Button(Copy.t("完整显示", "Fit to Window")) { model.fit() }.keyboardShortcut("0")
-                Button(Copy.t("实际大小", "Actual Size")) { model.perform(.actual) }.keyboardShortcut("1")
-                Button(Copy.t("放大", "Zoom In")) { model.perform(.zoomIn) }.keyboardShortcut("+")
-                Button(Copy.t("缩小", "Zoom Out")) { model.perform(.zoomOut) }.keyboardShortcut("-")
-                Button(Copy.t("旋转", "Rotate")) { model.rotate() }.keyboardShortcut("r", modifiers: [.command, .shift])
-                Button(Copy.t("显示/隐藏缩略图", "Toggle Thumbnails")) { model.showFilmstrip.toggle() }.keyboardShortcut("t")
-                Button(Copy.t("双图对照", "Compare Two Images")) { model.toggleComparison() }.keyboardShortcut("d")
-                Divider()
-                Button(Copy.t("选片", "Select photos")) { model.togglePhotoSelection() }.keyboardShortcut("p", modifiers: [.command, .shift])
-                Button(Copy.t("移到废纸篓", "Move to Trash")) { model.trashFromKeyboard() }.keyboardShortcut(.delete, modifiers: [.command]).disabled(model.photoBusy)
-            }
+        CommandGroup(replacing: .appSettings) {
+            Button(Copy.t("外观…", "Appearance…")) { front?.beginAppearanceEdit() }.keyboardShortcut(",")
+        }
+        CommandGroup(replacing: .newItem) {
+            Button(Copy.t("打开图片…", "Open Images…")) { front?.chooseImages() }.keyboardShortcut("o")
+            Button(Copy.t("打开文件夹…", "Open Folder…")) { front?.chooseFolder() }.keyboardShortcut("o", modifiers: [.command, .shift])
+            Button(Copy.t("刷新", "Refresh")) { front?.refresh() }.keyboardShortcut("r")
+            Divider()
+            Button(Copy.t("设为默认图片查看器…", "Set as Default Image Viewer…")) { front?.setDefaultViewer() }
+        }
+        CommandMenu(Copy.t("图片", "Image")) {
+            Button(Copy.t("上一张", "Previous")) { front?.move(-1) }.disabled(model?.canMove(-1) != true)
+            Button(Copy.t("下一张", "Next")) { front?.move(1) }.disabled(model?.canMove(1) != true)
+            Divider()
+            Button(Copy.t("完整显示", "Fit to Window")) { front?.fit() }.keyboardShortcut("0")
+            Button(Copy.t("实际大小", "Actual Size")) { front?.perform(.actual) }.keyboardShortcut("1")
+            Button(Copy.t("放大", "Zoom In")) { front?.perform(.zoomIn) }.keyboardShortcut("+")
+            Button(Copy.t("缩小", "Zoom Out")) { front?.perform(.zoomOut) }.keyboardShortcut("-")
+            Button(Copy.t("旋转", "Rotate")) { front?.rotate() }.keyboardShortcut("r", modifiers: [.command, .shift])
+            Button(Copy.t("显示/隐藏缩略图", "Toggle Thumbnails")) { front?.showFilmstrip.toggle() }.keyboardShortcut("t")
+            Button(Copy.t("双图对照", "Compare Two Images")) { front?.toggleComparison() }.keyboardShortcut("d")
+            Divider()
+            Button(Copy.t("选片", "Select photos")) { front?.togglePhotoSelection() }.keyboardShortcut("p", modifiers: [.command, .shift])
+            Button(Copy.t("移到废纸篓", "Move to Trash")) { front?.trashFromKeyboard() }.keyboardShortcut(.delete, modifiers: [.command]).disabled(model?.photoBusy == true)
         }
     }
 }
@@ -127,7 +135,7 @@ struct ViewerWindow: View {
         }
         .font(.system(size: model.textSize)).tint(model.accentColor).background(model.background).preferredColorScheme(model.scheme)
         .sheet(isPresented: $model.isEditingAppearance, onDismiss: { model.cancelAppearance() }) { AppearanceEditor(model: model) }
-        .background(WindowTitle(title: model.current.map { "\($0.lastPathComponent) — \(Copy.brand)" } ?? Copy.brand))
+        .background(WindowTitle(model: model, title: model.current.map { "\($0.lastPathComponent) — \(Copy.brand)" } ?? Copy.brand))
     }
     private var toolbar: some View {
         HStack(spacing: 14) {
@@ -238,7 +246,14 @@ struct AppearanceEditor: View {
 }
 
 private struct WindowTitle: NSViewRepresentable {
+    let model: ViewerModel
     let title: String
     func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ view: NSView, context: Context) { DispatchQueue.main.async { view.window?.title = title } }
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async {
+            guard let window = view.window else { return }
+            window.title = title; ViewerModel.windows.setObject(model, forKey: window)
+            window.isRestorable = false // macOS would bring the window back without its picture.
+        }
+    }
 }
