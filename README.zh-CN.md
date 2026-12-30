@@ -52,7 +52,7 @@
 
 仓库另含基于 SwiftUI、AppKit 和 ImageIO 的 macOS 13 及以上原生客户端，已有图片及文件夹打开、完整显示和物理像素查看、翻图、缩放、旋转、废纸篓、缩略图、外观设置及选片网格、Cmd/Shift 多选、批量废纸篓删除和任选两张对比，尚未包含上表全部 Windows 功能。
 
-构建脚本可生成独立的中文和英文应用，包含 Apple silicon 与 Intel 架构。Developer ID 签名、公证和 Mac App Store 提交尚未完成；下载以实际发布的文件为准。
+构建脚本可生成独立的中文和英文应用，包含 Apple silicon 与 Intel 架构。Developer ID 签名、公证和 Mac App Store 提交尚未完成；下载：[macOS 0.3.30 预览版](https://github.com/shixi-11/yingview/releases/tag/v0.3.30-macos-preview.1)。
 
 ## 隐私
 

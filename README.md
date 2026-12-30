@@ -52,7 +52,7 @@ Updates are checked at most once per day after the first window appears, if enab
 
 The repository also includes a native macOS 13+ client built with SwiftUI, AppKit and ImageIO. It supports image/folder opening, fit and physical-pixel views, browsing, zoom, rotation, Trash, thumbnails, appearance settings, a photo selection grid, Cmd/Shift multi-selection, batch Trash and comparison of any two selected photos. It does not yet include every Windows feature listed above.
 
-The build script produces separate Chinese and English apps for Apple silicon and Intel. Developer ID signing, notarization and Mac App Store submission are pending. Check the actual release assets before downloading.
+The build script produces separate Chinese and English apps for Apple silicon and Intel. Developer ID signing, notarization and Mac App Store submission are pending. Download the [macOS 0.3.30 preview](https://github.com/shixi-11/yingview/releases/tag/v0.3.30-macos-preview.1).
 
 ## Privacy
 
