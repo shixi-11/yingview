@@ -144,6 +144,7 @@ internal static class Program
         var window = new MainWindow(settings);
         try
         {
+            if (args is ["--explorer-order"]) { Pump(YingView.AppTests.ExplorerOrderAssertions.RunLive(Output)); return 0; }
             VerifyClientLanguageBranding(window, settings);
             VerifyFreeClientTerms(window, settings);
             Pump(YingView.AppTests.UpdateAssertions.Run(Output));
@@ -152,6 +153,7 @@ internal static class Program
             Pump(YingView.AppTests.PhotoSelectionAssertions.Run(Output));
             Pump(YingView.AppTests.ImageMenuAssertions.Run(Output));
             Pump(YingView.AppTests.OrientationAssertions.Run(Output));
+            Pump(YingView.AppTests.ExplorerOrderAssertions.Run(Output));
             var originalBackground = settings.Background;
             window.Width = 1280; window.Height = 800;
             InvokeVoid(window, "SetCanvasBackground", "black");
@@ -489,7 +491,7 @@ internal static class Program
     {
         using var releaseScan = new ManualResetEventSlim();
         var viewer = new MainWindow(new Preferences(Path.Combine(Output, "settings", "first-image.json")) { Language = "en" },
-            readFolder: _ => { releaseScan.Wait(); return [fixtures[0], fixtures[1]]; });
+            readFolder: (_, _) => { releaseScan.Wait(); return [fixtures[0], fixtures[1]]; });
         var surface = (ImageSurface)Field(viewer, "Surface");
         var open = InvokeAsync(viewer, "OpenPaths", (object)new[] { fixtures[0] });
         try
@@ -508,7 +510,7 @@ internal static class Program
 
         using var releaseStaleScan = new ManualResetEventSlim();
         var stale = new MainWindow(new Preferences(Path.Combine(Output, "settings", "stale-index.json")) { Language = "en" },
-            readFolder: _ => { releaseStaleScan.Wait(); return [fixtures[0], fixtures[1]]; });
+            readFolder: (_, _) => { releaseStaleScan.Wait(); return [fixtures[0], fixtures[1]]; });
         var firstOpen = InvokeAsync(stale, "OpenPaths", (object)new[] { fixtures[0] });
         try
         {
@@ -521,7 +523,7 @@ internal static class Program
         stale.Close();
 
         var inaccessible = new MainWindow(new Preferences(Path.Combine(Output, "settings", "inaccessible-index.json")) { Language = "en" },
-            readFolder: _ => throw new UnauthorizedAccessException());
+            readFolder: (_, _) => throw new UnauthorizedAccessException());
         Pump(InvokeAsync(inaccessible, "OpenPaths", (object)new[] { fixtures[0] }));
         Check(((ImageSurface)Field(inaccessible, "Surface")).Document is not null, "An unreadable directory listing must not hide an independently readable image.");
         inaccessible.Close();

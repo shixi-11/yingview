@@ -4,14 +4,14 @@ See the whole picture, then look closer. YingView is a free, open-source image v
 
 [简体中文](README.zh-CN.md) · [Download](https://github.com/shixi-11/yingview/releases/latest) · [Report an issue](https://github.com/shixi-11/yingview/issues) · [Support development](https://shixilin.com/en/support)
 
-**Windows source: 0.3.30 Preview · Windows 10/11 x64 · AGPL-3.0-only**
+**Windows source: 0.3.31 Preview · Windows 10/11 x64 · AGPL-3.0-only**
 
 ## Windows features
 
 | What you want to do | What YingView offers |
 | --- | --- |
 | See the entire image | Opens maximized and enlarges small pictures proportionally. Fit keeps the whole picture visible; 100% shows physical image pixels. |
-| Browse a folder | Open or drop images and folders, move in natural filename order, and expand the compact thumbnail strip when needed. |
+| Browse a folder | Open or drop images and folders, browse in the order the folder window shows, or by name when the folder is not open, and expand the compact thumbnail strip when needed. |
 | Inspect details | Zoom around the pointer, pan, rotate or mirror the view, show image information, and switch to fullscreen. |
 | Check transparency | Switch the entire canvas between black, white, gray and checkerboard, or open the compact color palette beside the picture. Drag or enter a HEX color to preview it live; confirm to save, cancel to restore. |
 | Compare alternatives | View two images side by side with synchronized zoom and panning, mark images Keep or Pending, and export session marks to a local CSV. |

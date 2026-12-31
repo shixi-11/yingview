@@ -221,9 +221,8 @@ public sealed class PhotoSelectionView : UserControl, IDisposable
         _status.Text = T("正在读取照片…", "Reading photos…");
         try
         {
-            var files = await Task.Run(() => paths.SelectMany(path => Directory.Exists(path) ? Directory.EnumerateFiles(path) : new[] { path })
-                .Where(File.Exists).Where(ImageLoader.Supports).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(Path.GetFileName, NaturalStringComparer.Ordinal).ToArray());
+            var files = await Task.Run(() => Files.ExplorerOrder.Arrange(paths.SelectMany(path => Directory.Exists(path) ? Directory.EnumerateFiles(path) : new[] { path })
+                .Where(File.Exists).Where(ImageLoader.Supports).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase)));
             if (_closed) return;
             _files.Clear(); _files.AddRange(files); ScopeChanged = true;
             _folder.Text = paths.Length == 1 && Directory.Exists(paths[0]) ? Path.GetFullPath(paths[0]) : T("所选照片", "Selected photos"); _folder.ToolTip = _folder.Text;

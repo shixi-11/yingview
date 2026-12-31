@@ -1,6 +1,6 @@
 # Opening performance
 
-When a supported image file is opened, the viewer decodes and presents that file before listing its directory. The list then restores natural-order sibling navigation. An inaccessible directory listing does not remove an otherwise readable image, and a late listing cannot replace a newer open request. Opening a directory still selects its first supported image in natural order.
+When a supported image file is opened, the viewer decodes and presents that file before listing its directory. The list then restores sibling navigation in the order File Explorer shows, or in its name order when the folder is not open there. An inaccessible directory listing does not remove an otherwise readable image, and a late listing cannot replace a newer open request. Opening a directory still selects the first supported image in that order.
 
 The startup open begins before the window is shown, and the Loaded event reuses that same task. Startup allows up to 120 ms for preparation before showing the window, so ordinary images can be present on its first frame while slow inputs still show a responsive loading window.
 

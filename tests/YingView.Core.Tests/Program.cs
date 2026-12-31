@@ -84,10 +84,17 @@ Near(viewport.DisplayHeight, 800 * previousScale, "rotation swaps rendered heigh
 Check(viewport.QuarterTurnsClockwise == 1, "rotation count advances");
 
 var names = new[] { "photo10.png", "photo2.png", "photo999999999999999999999999999999.png", "photo1000000000000000000000000000000.png", "photo02.png", "photo2.PNG" };
-Array.Sort(names, NaturalStringComparer.Ordinal);
+Array.Sort(names, NaturalStringComparer.Explorer);
 Check(Array.IndexOf(names, "photo2.PNG") < Array.IndexOf(names, "photo2.png"), "equal numeric runs use deterministic ordinal fallback");
 Check(Array.IndexOf(names, "photo02.png") < Array.IndexOf(names, "photo2.png"), "leading zero tie uses ordinal fallback");
-Check(Array.IndexOf(names, "photo999999999999999999999999999999.png") < Array.IndexOf(names, "photo1000000000000000000000000000000.png"), "huge digit runs sort numerically without overflow");
+Check(Array.IndexOf(names, "photo1000000000000000000000000000000.png") < Array.IndexOf(names, "photo999999999999999999999999999999.png"), "digit runs too long for Explorer to read as numbers follow its order");
+
+string[] explorerNames = ["a (1).png", "a 2.png", "a.png", "a_1.png", "a-1.png", "a02.png", "A2.png", "a10.PNG", "B1.jpg", "b2.png"];
+Check(explorerNames.Reverse().Order(NaturalStringComparer.Explorer).SequenceEqual(explorerNames), "names follow File Explorer, including mixed case");
+// Windows sorts Chinese by pinyin only when the user's region is Chinese.
+string[] pinyinNames = ["湖碧递手.png", "湖碧回眸.png", "桃杏翻袖.png", "桃杏帘下.jpg", "图2.png", "图10.png"];
+if (System.Globalization.CultureInfo.CurrentCulture.Name == "zh-CN")
+    Check(pinyinNames.Reverse().Order(NaturalStringComparer.Explorer).SequenceEqual(pinyinNames), "Chinese names follow File Explorer's pinyin order");
 
 Console.WriteLine("All YingView.Core assertions passed.");
 

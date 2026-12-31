@@ -21,7 +21,7 @@ namespace YingView;
 public partial class MainWindow : Window
 {
     private readonly Preferences _settings;
-    private readonly Func<string, string[]> _readFolder;
+    private readonly Func<string, string?, string[]> _readFolder;
     private readonly string[] _startupPaths;
     private Task? _startupOpen;
     private readonly SemaphoreSlim _decodeGate = new(1);
@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _slideshow = new() { Interval = TimeSpan.FromSeconds(4) };
     private string[] _files = [];
     private string? _current;
+    private string? _opened; // Still selected in Explorer after browsing on, so a refresh follows the same window.
     private int _index = -1;
     private int _generation;
     private int _openGeneration;
@@ -53,7 +54,7 @@ public partial class MainWindow : Window
     internal bool IsChinese => _settings.Language == "zh";
 
     public MainWindow() : this(Preferences.Load(), App.Arguments) { }
-    internal MainWindow(Preferences preferences, string[]? startupArguments = null, Func<string, string[]>? readFolder = null)
+    internal MainWindow(Preferences preferences, string[]? startupArguments = null, Func<string, string?, string[]>? readFolder = null)
     {
         _settings = preferences;
         _readFolder = readFolder ?? ReadFolder;
@@ -425,9 +426,11 @@ public partial class MainWindow : Window
         var dialog = new OpenFolderDialog { Title = T("选择图片文件夹", "Choose an image folder") };
         if (dialog.ShowDialog(this) == true) await OpenPaths([dialog.FolderName]);
     }
-    private async Task OpenPaths(string[] paths)
+    private Task OpenPaths(string[] paths) => OpenPathsFrom(paths, paths.FirstOrDefault());
+    private async Task OpenPathsFrom(string[] paths, string? opened)
     {
         if (paths.Length == 0 || _deleting) return;
+        _opened = opened;
         var openGeneration = ++_openGeneration;
         ++_generation; // A slow decode for the previous selection must not overwrite this open request.
         _loading = true;
@@ -440,17 +443,17 @@ public partial class MainWindow : Window
             string? select;
             if (Directory.Exists(first))
             {
-                files = await Task.Run(() => _readFolder(first));
+                files = await Task.Run(() => _readFolder(first, opened));
                 select = files.FirstOrDefault();
             }
             else if (paths.Length == 1 && ImageLoader.Supports(first))
             {
-                await OpenSingleImage(first, openGeneration);
+                await OpenSingleImage(first, opened, openGeneration);
                 return;
             }
             else
             {
-                files = paths.Where(File.Exists).Where(ImageLoader.Supports).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(Path.GetFileName, NaturalStringComparer.Ordinal).ToArray();
+                files = await Task.Run(() => Files.ExplorerOrder.Arrange(paths.Where(File.Exists).Where(ImageLoader.Supports).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase), opened));
                 select = files.FirstOrDefault();
             }
             if (openGeneration != _openGeneration) return;
@@ -476,10 +479,10 @@ public partial class MainWindow : Window
             ShowToast(T("无法打开，请检查文件或文件夹是否仍存在，以及访问权限。", "Could not open it. Check that the file or folder still exists and that you have access."));
         }
     }
-    private static string[] ReadFolder(string path) => Directory.EnumerateFiles(path).Where(ImageLoader.Supports)
-        .OrderBy(Path.GetFileName, NaturalStringComparer.Ordinal).ToArray();
+    private static string[] ReadFolder(string path, string? opened) =>
+        Files.ExplorerOrder.Arrange(Directory.EnumerateFiles(path).Where(ImageLoader.Supports), opened);
 
-    private async Task OpenSingleImage(string path, int openGeneration)
+    private async Task OpenSingleImage(string path, string? opened, int openGeneration)
     {
         if (!File.Exists(path))
         {
@@ -493,7 +496,7 @@ public partial class MainWindow : Window
         if (_settings.FullscreenOnOpen && !_fullscreen) ToggleFullscreen();
         try
         {
-            var files = await Task.Run(() => _readFolder(Path.GetDirectoryName(path)!));
+            var files = await Task.Run(() => _readFolder(Path.GetDirectoryName(path)!, opened));
             if (openGeneration != _openGeneration || !string.Equals(_current, path, StringComparison.OrdinalIgnoreCase)) return;
             var index = Array.FindIndex(files, file => string.Equals(file, path, StringComparison.OrdinalIgnoreCase));
             if (index < 0) return; // The file may have moved since its successful decode.
@@ -947,6 +950,6 @@ public partial class MainWindow : Window
         var path = _current;
         RemoveCached(path);
         var directory = Path.GetDirectoryName(path);
-        await OpenPaths([File.Exists(path) || !Directory.Exists(directory) ? path : directory!]);
+        await OpenPathsFrom([File.Exists(path) || !Directory.Exists(directory) ? path : directory!], _opened);
     }
 }
