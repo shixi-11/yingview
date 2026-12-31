@@ -65,6 +65,40 @@ import YingViewCore
         try await openLikeFinder([c], expecting: ["a.png", "a.png", "b.png", "b.png", "b.png", "c.png", "c.png"], "Two requests in a row open two windows")
         model.openURLs([c]); try await openLikeFinder([], expecting: ["a.png", "b.png", "b.png", "b.png", "c.png", "c.png", "c.png"], "Opening inside a window changes only that window")
     }
+    static func checkFinderOrder(in root: URL) async throws {
+        let folder = root.appendingPathComponent("order", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (name, size) in [("a.png", 40), ("b.png", 400), ("c.png", 200), ("d.png", 90)] { try fixture(at: folder.appendingPathComponent(name), width: size, height: size) }
+        let c = folder.appendingPathComponent("c.png"), a = folder.appendingPathComponent("a.png")
+        func names(_ model: ViewerModel) -> [String] { model.files.map(\.lastPathComponent) }
+        let bySize = FinderOrder(key: .size, ascending: false), delay = ViewerModel.finderDelay
+        defer { ViewerModel.finderOrder = { _ in .byName }; ViewerModel.finderDelay = delay }
+        ViewerModel.finderDelay = 300_000_000
+        ViewerModel.finderOrder = { _ in bySize }
+        let model = ViewerModel(), other = ViewerModel()
+        model.open(c); try await awaitLoad(model)
+        try require(names(model) == ["b.png", "c.png", "d.png", "a.png"] && model.index == 1, "Pictures follow the Finder order; actual=\(names(model))")
+        ViewerModel.finderOrder = { _ in .byName }
+        other.open(c); other.move(1); try await awaitLoad(other)
+        try require(names(other) == ["a.png", "b.png", "c.png", "d.png"] && other.current?.lastPathComponent == "d.png" && names(model) == ["b.png", "c.png", "d.png", "a.png"], "Every window keeps its own order")
+        let shown = model.revision
+        try await Task.sleep(nanoseconds: 700_000_000)
+        try require(names(model) == ["a.png", "b.png", "c.png", "d.png"] && model.index == 2 && model.revision == shown && model.image != nil, "A late Finder change reorders an untouched window without reloading its picture")
+        model.move(1); ViewerModel.finderOrder = { _ in bySize }
+        try await Task.sleep(nanoseconds: 700_000_000)
+        try require(names(model) == ["a.png", "b.png", "c.png", "d.png"], "The order is applied only once")
+        ViewerModel.finderOrder = { _ in .byName }
+        model.open(a); model.move(1); ViewerModel.finderOrder = { _ in bySize }
+        try await Task.sleep(nanoseconds: 700_000_000)
+        try require(names(model) == ["a.png", "b.png", "c.png", "d.png"] && model.index == 1, "The order never changes after browsing starts")
+        model.refresh(); try await awaitLoad(model)
+        try require(names(model) == ["b.png", "c.png", "d.png", "a.png"] && model.current?.lastPathComponent == "b.png", "Refresh applies the current Finder order")
+        model.move(1); try await awaitLoad(model)
+        try require(model.trashCurrent() && names(model) == ["b.png", "d.png", "a.png"] && model.current?.lastPathComponent == "d.png", "Trash continues with the next picture in the Finder order")
+        model.openURLs([a, folder.appendingPathComponent("b.png")])
+        try require(names(model) == ["b.png", "a.png"], "Several pictures from one folder follow its order")
+        model.clearPhotoImport()
+    }
     /// Menu shortcuts reach the frontmost window even when macOS has not refreshed the menu.
     static func checkShortcuts() async throws {
         let viewers = NSApp.windows.compactMap { window in ViewerModel.windows.object(forKey: window).map { (window, $0) } }
@@ -84,6 +118,7 @@ import YingViewCore
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: root) }
+            ViewerModel.finderOrder = { _ in .byName }
             let output = ProcessInfo.processInfo.environment["YINGVIEW_SMOKE_OUTPUT"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? root.appendingPathComponent("rendered", isDirectory: true)
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
             let one = root.appendingPathComponent("frame1.png"), two = root.appendingPathComponent("frame2.png"), ten = root.appendingPathComponent("frame10.png")
@@ -218,6 +253,7 @@ import YingViewCore
             try require(!FileManager.default.fileExists(atPath: pair[0].path) && FileManager.default.fileExists(atPath: firstTarget.path) && conflictBytes == sentinel && selector.selectedPhotos == [pair[1]], "Move keeps same-name originals and skips overwriting")
             selector.removeSelectedPhotos(); selector.clearPhotoImport()
             try require(selector.files.isEmpty && FileManager.default.fileExists(atPath: pair[1].path) && selector.favoriteIDs.contains(PhotoSelectionState.identity(firstTarget)), "Clearing and removing affect only the selection; moved favorites follow the new path")
+            try await checkFinderOrder(in: root)
             try await checkWindows(model: model, in: root)
             try await checkShortcuts()
             let report = "PASS: fixture PNG decode; natural navigation; contain/enlargement; rotation; physical 100%; zoom; compare; corruption/moved-file recovery; refresh; fixture Trash; appearance rollback; persistent photo favorites; corrupt metadata preservation; non-adjacent comparison; deleted-pair reconciliation; page preferences; single-selection comparison; preview return; safe folder move; clear import; one window per open request; shortcuts in the frontmost window; settings shared between windows; native PNG rendering.\n"

@@ -113,6 +113,10 @@ enum CanvasAction { case fit, actual, zoomIn, zoomOut }
     var selectionLocation: String { folder?.path ?? "" }
     private var folder: URL?
     private var explicitSelection = false
+    private var orderTask: Task<Void, Never>?
+    /// The smoke test replaces these two values to be independent of the Finder settings on the machine.
+    static var finderOrder: (URL) -> FinderOrder = { FinderOrder.current(for: $0) }
+    static var finderDelay: UInt64 = 6_000_000_000
     var current: URL? { files.indices.contains(index) ? files[index] : nil }
     var secondURL: URL? { guard compare && files.count > 1 else { return nil }; return comparisonURL ?? files[(index + 1) % files.count] }
     var accentColor: Color { accent == "purple" ? .purple : accent == "green" ? .green : .blue }
@@ -158,19 +162,35 @@ enum CanvasAction { case fit, actual, zoomIn, zoomOut }
         folder = directory ? url : url.deletingLastPathComponent()
         explicitSelection = false
         do {
-            files = try scan(folder!)
-            if !directory && !files.contains(where: { ViewerLogic.sameFile($0, url) }) { files.append(url.standardizedFileURL); files = ViewerLogic.naturalSort(files) }
+            let order = Self.finderOrder(folder!)
+            files = try scan(folder!, order)
+            if !directory && !files.contains(where: { ViewerLogic.sameFile($0, url) }) { files = order.sort(files + [url.standardizedFileURL]) }
             index = files.firstIndex(where: { ViewerLogic.sameFile($0, url) }) ?? 0
             select(index)
+            followFinder(folder!, from: order)
         } catch {
             files = []; index = 0; select(0)
             errorText = Copy.t("无法读取文件夹，请重新打开。", "Cannot read the folder. Try opening it again.")
         }
     }
-    private func scan(_ folder: URL) throws -> [URL] {
-        ViewerLogic.naturalSort(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]).filter {
+    private func scan(_ folder: URL, _ order: FinderOrder) throws -> [URL] {
+        order.sort(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey] + order.resourceKeys, options: [.skipsHiddenFiles]).filter {
             ImageDecoder.extensions.contains($0.pathExtension.lowercased()) && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
-        }.map(\.standardizedFileURL))
+        }).map(\.standardizedFileURL)
+    }
+    /// Finder can take about five seconds to save a new order. Apply it once, and only while the opened picture is untouched.
+    private func followFinder(_ folder: URL, from order: FinderOrder) {
+        orderTask?.cancel()
+        let opened = revision, listed = files
+        orderTask = Task {
+            try? await Task.sleep(nanoseconds: Self.finderDelay)
+            guard !Task.isCancelled else { return }
+            let latest = Self.finderOrder(folder)
+            guard latest != order else { return }
+            let sorted = await Task.detached { latest.sort(listed) }.value
+            guard !Task.isCancelled, opened == revision, listed == files, !photoBusy, !showSelection, !compare, let current else { return }
+            files = sorted; index = sorted.firstIndex(of: current) ?? index
+        }
     }
     func refresh() {
         guard !photoBusy else { return }
@@ -224,13 +244,17 @@ enum CanvasAction { case fit, actual, zoomIn, zoomOut }
             }
             var seen = Set<String>()
             let candidates = try urls.flatMap { url -> [URL] in
-                (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true ? try scan(url) : [url]
+                (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true ? try scan(url, Self.finderOrder(url)) : [url]
             }.map(\.standardizedFileURL).filter { Self.isRegularImage($0) && seen.insert(PhotoSelectionState.identity($0)).inserted }
             guard !candidates.isEmpty else { photoStatus = Copy.t("没有找到支持的图片。", "No supported images found."); return }
             favoritesOnly = false; photoPage = 0; photoPreviewScope = nil; photoSelection.replace([]); comparisonURL = nil; compare = false
             if urls.count == 1 { open(candidates[0]) }
-            else { explicitSelection = true; folder = nil; files = ViewerLogic.naturalSort(candidates); select(0) }
+            else { explicitSelection = true; folder = nil; files = Self.sortLikeFinder(candidates); select(0) }
         } catch { photoStatus = Copy.t("无法读取文件夹，原照片列表已保留。", "Could not read the folder. The previous photo list was kept.") }
+    }
+    private static func sortLikeFinder(_ urls: [URL]) -> [URL] {
+        let folders = Set(urls.map { $0.deletingLastPathComponent() })
+        return folders.count == 1 ? finderOrder(folders.first!).sort(urls) : ViewerLogic.naturalSort(urls)
     }
     func chooseFolder() {
         guard !photoBusy else { return }
